@@ -3,12 +3,12 @@
 page_title: "nebula_ca Resource - nebula"
 subcategory: ""
 description: |-
-  A self-signed Nebula CA certificate whose private key is a version of an ed25519 transit key. Creating it needs read on <mount>/keys/<key_name> and update on <mount>/sign/<key_name>. Reading and deleting it never call OpenBao/Vault; deleting only removes it from state. Any change to an input replaces the certificate, except early_renewal_hours.
+  A self-signed Nebula CA certificate whose private key is a version of an ed25519 transit key, or an experimental hybrid pair with an ML-DSA-65 key. Creating it needs read on <mount>/keys/<key_name> and update on <mount>/sign/<key_name>. Reading and deleting it never call OpenBao/Vault; deleting only removes it from state. Any change to an input replaces the certificate, except early_renewal_hours.
 ---
 
 # nebula_ca (Resource)
 
-A self-signed Nebula CA certificate whose private key is a version of an `ed25519` transit key. Creating it needs `read` on `<mount>/keys/<key_name>` and `update` on `<mount>/sign/<key_name>`. Reading and deleting it never call OpenBao/Vault; deleting only removes it from state. Any change to an input replaces the certificate, except `early_renewal_hours`.
+A self-signed Nebula CA certificate whose private key is a version of an `ed25519` transit key, or an experimental hybrid pair with an ML-DSA-65 key. Creating it needs `read` on `<mount>/keys/<key_name>` and `update` on `<mount>/sign/<key_name>`. Reading and deleting it never call OpenBao/Vault; deleting only removes it from state. Any change to an input replaces the certificate, except `early_renewal_hours`.
 
 ## Example Usage
 
@@ -44,14 +44,16 @@ resource "nebula_ca" "mesh" {
 - `groups` (List of String) Groups the CA may issue. Empty means any group.
 - `networks` (List of String) Networks (CIDR) host certificates may use. Empty means any.
 - `not_after` (String) Expiry as an RFC 3339 timestamp with whole seconds. If not set, computed from `duration`.
+- `pq_key_name` (String) Name of a distinct mldsa-65 Transit CA key (OpenBao 2.7+). Set together with pq_key_version for experimental hybrid v2 certificates.
+- `pq_key_version` (Number) Pinned ML-DSA-65 key version. Required when pq_key_name is set.
 - `unsafe_networks` (List of String) Unsafe networks (CIDR) host certificates may route. Empty means any.
 - `version` (Number) Nebula certificate format version, `1` or `2`. Defaults to `2`. Version 2 needs Nebula 1.10 or newer.
 
 ### Read-Only
 
 - `cert_pem` (String) The certificate in Nebula PEM format.
-- `fingerprint` (String) SHA-256 fingerprint of the certificate, as shown by `nebula-cert print`.
+- `fingerprint` (String) Fingerprint of the certificate, as shown by `nebula-cert print`.
 - `id` (String) The certificate fingerprint.
 - `not_before` (String) Start of validity (RFC 3339).
-- `public_key_pem` (String) The CA's Ed25519 public key (the transit key version's public key) in Nebula PEM format.
+- `public_key_pem` (String) The CA's signing public key in Nebula PEM format.
 - `ready_for_renewal` (Boolean) True when the certificate is expired or within `early_renewal_hours` of expiry; the plan then replaces it.

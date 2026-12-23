@@ -1,7 +1,6 @@
 package provider
 
 import (
-	"crypto/ed25519"
 	"fmt"
 	"net/netip"
 	"time"
@@ -45,8 +44,9 @@ func parseCA(caPEM string, key *transitKey) (cert.Certificate, error) {
 	return ca, nil
 }
 
-func parseHostPublicKey(pubPEM string) ([]byte, error) {
-	pub, err := transitsign.ParseHostPublicKey(pubPEM)
+// parseHostPublicKey parses a host public key, which must use the CA's curve.
+func parseHostPublicKey(pubPEM string, curve cert.Curve) ([]byte, error) {
+	pub, err := transitsign.ParseHostPublicKeyForCurve(pubPEM, curve)
 	if err != nil {
 		return nil, fmt.Errorf("public_key_pem: %w", err)
 	}
@@ -60,9 +60,6 @@ func hostValidity(ca cert.Certificate, spec certSpec) (time.Time, time.Time, err
 func issueHost(ca cert.Certificate, key *transitKey, sign cert.SignerLambda, hostPub []byte, spec certSpec) (cert.Certificate, error) {
 	return transitsign.IssueHost(ca, key, sign, hostPub, withClock(spec))
 }
-
-// ed25519PublicKeyPEM marshals a CA (signing) public key.
-func ed25519PublicKeyPEM(pub ed25519.PublicKey) string { return transitsign.SigningPublicKeyPEM(pub) }
 
 // needsRenewal reports whether a certificate expiring at notAfter is within
 // earlyRenewal of now (or already expired).

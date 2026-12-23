@@ -6,6 +6,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/types"
+	"github.com/slackhq/nebula/cert"
 )
 
 var (
@@ -33,9 +34,9 @@ func (r *caResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *r
 	attrs := map[string]schema.Attribute{}
 	transitKeyAttributes(attrs)
 	certCommonAttributes(attrs, true)
-	attrs["public_key_pem"] = computedString("The CA's Ed25519 public key (the transit key version's public key) in Nebula PEM format.")
+	attrs["public_key_pem"] = computedString("The CA's signing public key in Nebula PEM format.")
 	resp.Schema = schema.Schema{
-		MarkdownDescription: "A self-signed Nebula CA certificate whose private key is a version of an `ed25519` transit key. " +
+		MarkdownDescription: "A self-signed Nebula CA certificate whose private key is a version of an `ed25519` transit key, or an experimental hybrid pair with an ML-DSA-65 key. " +
 			"Creating it needs `read` on `<mount>/keys/<key_name>` and `update` on `<mount>/sign/<key_name>`. " +
 			"Reading and deleting it never call OpenBao/Vault; deleting only removes it from state. " +
 			"Any change to an input replaces the certificate, except `early_renewal_hours`.",
@@ -71,7 +72,7 @@ func (r *caResource) Create(ctx context.Context, req resource.CreateRequest, res
 		return
 	}
 	m.setCert(c, &resp.Diagnostics)
-	m.PublicKeyPEM = types.StringValue(ed25519PublicKeyPEM(key.PublicKey))
+	m.PublicKeyPEM = types.StringValue(string(cert.MarshalSigningPublicKeyToPEM(key.Curve(), key.CAPublicKey())))
 	if resp.Diagnostics.HasError() {
 		return
 	}

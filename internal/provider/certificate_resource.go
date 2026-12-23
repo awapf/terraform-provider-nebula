@@ -43,7 +43,7 @@ func (r *certificateResource) Schema(_ context.Context, _ resource.SchemaRequest
 	}
 	attrs["public_key_pem"] = schema.StringAttribute{
 		Required: true,
-		MarkdownDescription: "The host's X25519 public key in Nebula PEM format, from `nebula_keypair` or " +
+		MarkdownDescription: "The host's X25519 or X25519/ML-KEM-768 public key in Nebula PEM format, from `nebula_keypair` or " +
 			"`nebula-cert keygen` on the host.",
 		PlanModifiers: replaceString(),
 	}
@@ -73,10 +73,6 @@ func (r *certificateResource) Create(ctx context.Context, req resource.CreateReq
 		return
 	}
 	spec := m.spec(ctx, &resp.Diagnostics)
-	hostPub, err := parseHostPublicKey(m.PublicKeyPEM.ValueString())
-	if err != nil {
-		resp.Diagnostics.AddAttributeError(path.Root("public_key_pem"), "Invalid public key", err.Error())
-	}
 	if resp.Diagnostics.HasError() {
 		return
 	}
@@ -87,6 +83,11 @@ func (r *certificateResource) Create(ctx context.Context, req resource.CreateReq
 	ca, err := parseCA(m.CACertPEM.ValueString(), key)
 	if err != nil {
 		resp.Diagnostics.AddAttributeError(path.Root("ca_cert_pem"), "Cannot sign with this CA", err.Error())
+		return
+	}
+	hostPub, err := parseHostPublicKey(m.PublicKeyPEM.ValueString(), key.Curve())
+	if err != nil {
+		resp.Diagnostics.AddAttributeError(path.Root("public_key_pem"), "Invalid public key", err.Error())
 		return
 	}
 	c, err := issueHost(ca, key, key.Signer(ctx), hostPub, spec)

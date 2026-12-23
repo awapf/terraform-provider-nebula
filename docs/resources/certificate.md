@@ -44,7 +44,7 @@ resource "nebula_certificate" "lighthouse" {
 - `key_version` (Number) Version of the transit key to sign with. Pinned on purpose: rotating the transit key creates a new CA, which must be rolled out with a CA bundle (see the README).
 - `name` (String) Name of the certificate.
 - `networks` (List of String) Nebula addresses of the host with the overlay prefix length, e.g. `10.99.0.2/24`. Version 1 certificates support exactly one IPv4 network.
-- `public_key_pem` (String) The host's X25519 public key in Nebula PEM format, from `nebula_keypair` or `nebula-cert keygen` on the host.
+- `public_key_pem` (String) The host's X25519 or X25519/ML-KEM-768 public key in Nebula PEM format, from `nebula_keypair` or `nebula-cert keygen` on the host.
 
 ### Optional
 
@@ -52,13 +52,15 @@ resource "nebula_certificate" "lighthouse" {
 - `early_renewal_hours` (Number) Plan a replacement this many hours before `not_after`. The check runs during plan, so renewal happens on the first apply inside the window. Defaults to `0` (replace once expired). Changing it alone does not replace the certificate.
 - `groups` (List of String) Groups of the host, for firewall rules.
 - `not_after` (String) Expiry as an RFC 3339 timestamp with whole seconds. Unlike `duration` it is never capped: a value after the CA's `not_after` is an error. If not set, computed.
+- `pq_key_name` (String) Name of a distinct mldsa-65 Transit CA key (OpenBao 2.7+). Set together with pq_key_version for experimental hybrid v2 certificates.
+- `pq_key_version` (Number) Pinned ML-DSA-65 key version. Required when pq_key_name is set.
 - `unsafe_networks` (List of String) Unsafe networks (CIDR) this host routes for.
 - `version` (Number) Nebula certificate format version, `1` or `2`. Defaults to `2`. Version 2 needs Nebula 1.10 or newer.
 
 ### Read-Only
 
 - `cert_pem` (String) The certificate in Nebula PEM format.
-- `fingerprint` (String) SHA-256 fingerprint of the certificate, as shown by `nebula-cert print`.
+- `fingerprint` (String) Fingerprint of the certificate, as shown by `nebula-cert print`.
 - `id` (String) The certificate fingerprint.
 - `not_before` (String) Start of validity (RFC 3339).
 - `ready_for_renewal` (Boolean) True when the certificate is expired or within `early_renewal_hours` of expiry; the plan then replaces it.
