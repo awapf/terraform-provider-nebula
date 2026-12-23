@@ -52,6 +52,8 @@ release:
   extra_files:
     - glob: terraform-registry-manifest.json
       name_template: "{{ .ProjectName }}_{{ .Version }}_manifest.json"
+  # Tags with a pre-release suffix (v0.3.0-alpha.1) become GitHub pre-releases.
+  prerelease: auto
   # Uncomment to review releases before publishing them.
   # draft: true
 
