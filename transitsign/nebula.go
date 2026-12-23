@@ -91,14 +91,14 @@ func IssueCA(key *Key, sign cert.SignerLambda, spec Spec) (cert.Certificate, err
 		IsCA:           true,
 		NotBefore:      now,
 		NotAfter:       notAfter,
-		PublicKey:      key.PublicKey,
-		Curve:          cert.Curve_CURVE25519,
+		PublicKey:      key.CAPublicKey(),
+		Curve:          key.Curve(),
 	}
-	c, err := t.SignWith(nil, cert.Curve_CURVE25519, sign)
+	c, err := t.SignWith(nil, key.Curve(), sign)
 	if err != nil {
 		return nil, err
 	}
-	if !c.CheckSignature(key.PublicKey) {
+	if !c.CheckSignature(key.CAPublicKey()) {
 		return nil, errors.New("signed CA certificate does not verify against the transit public key")
 	}
 	return c, nil
@@ -121,13 +121,13 @@ func parseCA(caPEM string, key *Key, now time.Time) (cert.Certificate, error) {
 	if !ca.IsCA() {
 		return nil, errors.New("certificate is not a CA certificate")
 	}
-	if ca.Curve() != cert.Curve_CURVE25519 {
-		return nil, fmt.Errorf("CA certificate uses curve %s; only CURVE25519 (Ed25519) CAs can live in transit", ca.Curve())
+	if ca.Curve() != cert.Curve_CURVE25519 && ca.Curve() != cert.Curve_Ed25519_MLKEM768_MLDSA65 {
+		return nil, fmt.Errorf("CA certificate uses unsupported curve %s", ca.Curve())
 	}
 	if !ca.CheckSignature(ca.PublicKey()) {
 		return nil, errors.New("CA certificate is not correctly self-signed")
 	}
-	if key != nil && !bytes.Equal(ca.PublicKey(), key.PublicKey) {
+	if key != nil && (ca.Curve() != key.Curve() || !bytes.Equal(ca.PublicKey(), key.CAPublicKey())) {
 		return nil, fmt.Errorf("CA certificate (%s) does not belong to transit key %q version %d: public keys differ", cert.QuoteName(ca.Name()), key.Name, key.Version)
 	}
 	if ca.Expired(now) {
@@ -143,6 +143,11 @@ func ParseCAAt(caPEM string, key *Key, now time.Time) (cert.Certificate, error) 
 
 // ParseHostPublicKey accepts a single Nebula X25519 public key PEM.
 func ParseHostPublicKey(pubPEM string) ([]byte, error) {
+	return ParseHostPublicKeyForCurve(pubPEM, cert.Curve_CURVE25519)
+}
+
+// ParseHostPublicKeyForCurve also accepts hybrid keys, when required by the CA.
+func ParseHostPublicKeyForCurve(pubPEM string, expected cert.Curve) ([]byte, error) {
 	pub, rest, curve, err := cert.UnmarshalPublicKeyFromPEM([]byte(pubPEM))
 	if err != nil {
 		return nil, fmt.Errorf("parsing public key: %w", err)
@@ -150,8 +155,11 @@ func ParseHostPublicKey(pubPEM string) ([]byte, error) {
 	if len(bytes.TrimSpace(rest)) > 0 {
 		return nil, errors.New("public key PEM must contain exactly one key")
 	}
-	if curve != cert.Curve_CURVE25519 {
-		return nil, fmt.Errorf("public key uses curve %s; the CA is CURVE25519, so the host key must be X25519", curve)
+	if curve != expected {
+		if expected == cert.Curve_CURVE25519 {
+			return nil, fmt.Errorf("public key uses curve %s; the CA is CURVE25519, so the host key must be X25519", curve)
+		}
+		return nil, fmt.Errorf("public key uses curve %s, expected %s", curve, expected)
 	}
 	return pub, nil
 }
@@ -191,6 +199,9 @@ func HostValidity(ca cert.Certificate, spec Spec) (notBefore, notAfter time.Time
 // verifies it against both the transit public key and the CA, so a result is
 // only returned when it lies inside the CA's group and network constraints.
 func IssueHost(ca cert.Certificate, key *Key, sign cert.SignerLambda, hostPub []byte, spec Spec) (cert.Certificate, error) {
+	if ca.Curve() != key.Curve() || !bytes.Equal(ca.PublicKey(), key.CAPublicKey()) {
+		return nil, errors.New("CA certificate does not match the pinned transit key(s)")
+	}
 	notBefore, notAfter, err := HostValidity(ca, spec)
 	if err != nil {
 		return nil, err
@@ -208,13 +219,13 @@ func IssueHost(ca cert.Certificate, key *Key, sign cert.SignerLambda, hostPub []
 		NotBefore:      notBefore,
 		NotAfter:       notAfter,
 		PublicKey:      hostPub,
-		Curve:          cert.Curve_CURVE25519,
+		Curve:          key.Curve(),
 	}
-	c, err := t.SignWith(ca, cert.Curve_CURVE25519, sign)
+	c, err := t.SignWith(ca, key.Curve(), sign)
 	if err != nil {
 		return nil, err
 	}
-	if !c.CheckSignature(key.PublicKey) {
+	if !c.CheckSignature(key.CAPublicKey()) {
 		return nil, errors.New("signed certificate does not verify against the transit public key")
 	}
 	pool := cert.NewCAPool()

@@ -2,14 +2,14 @@ package provider
 
 import (
 	"context"
-	"crypto/ecdh"
-	"crypto/rand"
 	"encoding/hex"
 
+	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/mapplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/slackhq/nebula/cert"
 )
@@ -22,6 +22,7 @@ func newKeypairResource() resource.Resource { return &keypairResource{} }
 
 type keypairModel struct {
 	ID            types.String `tfsdk:"id"`
+	Curve         types.String `tfsdk:"curve"`
 	Keepers       types.Map    `tfsdk:"keepers"`
 	PublicKeyPEM  types.String `tfsdk:"public_key_pem"`
 	PrivateKeyPEM types.String `tfsdk:"private_key_pem"`
@@ -33,19 +34,20 @@ func (r *keypairResource) Metadata(_ context.Context, req resource.MetadataReque
 
 func (r *keypairResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
 	resp.Schema = schema.Schema{
-		MarkdownDescription: "An X25519 Nebula host key pair, generated locally like `nebula-cert keygen`. " +
+		MarkdownDescription: "An X25519 or hybrid X25519/ML-KEM-768 Nebula host key pair, generated locally like `nebula-cert keygen`. " +
 			"No OpenBao/Vault access is needed. **The private key is stored in the state**: " +
 			"use an encrypted state backend (for example OpenTofu state encryption), or generate the key on the " +
 			"host and pass only its public key to `nebula_certificate`.",
 		Attributes: map[string]schema.Attribute{
+			"curve": schema.StringAttribute{Optional: true, MarkdownDescription: "Omit for X25519, or set Ed25519-MLKEM768-MLDSA65 for the experimental hybrid host keypair.", PlanModifiers: replaceString(), Validators: []validator.String{stringvalidator.OneOf("CURVE25519", "Ed25519-MLKEM768-MLDSA65")}},
 			"keepers": schema.MapAttribute{
 				ElementType:         types.StringType,
 				Optional:            true,
 				MarkdownDescription: "Arbitrary values; changing any of them generates a new key pair.",
 				PlanModifiers:       []planmodifier.Map{mapplanmodifier.RequiresReplace()},
 			},
-			"public_key_pem":  computedString("The public key in Nebula PEM format (`NEBULA X25519 PUBLIC KEY`)."),
-			"private_key_pem": sensitiveComputedString("The private key in Nebula PEM format (`NEBULA X25519 PRIVATE KEY`), as used by Nebula's `pki.key`."),
+			"public_key_pem":  computedString("The public key in Nebula PEM format."),
+			"private_key_pem": sensitiveComputedString("The private key in Nebula PEM format, as used by Nebula's `pki.key`."),
 			"id":              computedString("Hex encoded public key."),
 		},
 	}
@@ -63,15 +65,18 @@ func (r *keypairResource) Create(ctx context.Context, req resource.CreateRequest
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	k, err := ecdh.X25519().GenerateKey(rand.Reader)
+	curve := cert.Curve_CURVE25519
+	if m.Curve.ValueString() == "Ed25519-MLKEM768-MLDSA65" {
+		curve = cert.Curve_Ed25519_MLKEM768_MLDSA65
+	}
+	pub, priv, err := cert.GenerateKeypair(curve)
 	if err != nil {
-		resp.Diagnostics.AddError("Generating X25519 key", err.Error())
+		resp.Diagnostics.AddError("Generating Nebula host key", err.Error())
 		return
 	}
-	pub := k.PublicKey().Bytes()
 	m.ID = types.StringValue(hex.EncodeToString(pub))
-	m.PublicKeyPEM = types.StringValue(string(cert.MarshalPublicKeyToPEM(cert.Curve_CURVE25519, pub)))
-	m.PrivateKeyPEM = types.StringValue(string(cert.MarshalPrivateKeyToPEM(cert.Curve_CURVE25519, k.Bytes())))
+	m.PublicKeyPEM = types.StringValue(string(cert.MarshalPublicKeyToPEM(curve, pub)))
+	m.PrivateKeyPEM = types.StringValue(string(cert.MarshalPrivateKeyToPEM(curve, priv)))
 	resp.Diagnostics.Append(resp.State.Set(ctx, &m)...)
 }
 

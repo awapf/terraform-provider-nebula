@@ -1,4 +1,4 @@
-// Package transitsign issues Nebula certificates with an Ed25519 CA key held
+// Package transitsign issues Nebula certificates with classical or hybrid CA keys held
 // as a non-exportable key in the OpenBao/Vault transit secrets engine.
 //
 // The private key never leaves transit: certificates are built locally and
@@ -147,12 +147,13 @@ func (c *Client) keyPath(op, name string) string {
 	return c.cfg.Mount + "/" + op + "/" + url.PathEscape(name)
 }
 
-// Key is one pinned version of an Ed25519 transit key.
+// Key is a pinned Ed25519 transit key and optionally a pinned ML-DSA-65 companion.
 type Key struct {
 	client     *Client
 	Name       string
 	Version    int64
 	PublicKey  ed25519.PublicKey
+	pq         *pqKey // optional, paired with this Ed25519 key for hybrid CA signing
 	Exportable bool
 	Latest     int64
 }
@@ -201,6 +202,13 @@ func (c *Client) Key(ctx context.Context, name string, version int64) (*Key, err
 // Signer returns a cert.SignerLambda that signs with the pinned key version
 // via <mount>/sign/<name> and verifies every signature locally before use.
 func (k *Key) Signer(ctx context.Context) cert.SignerLambda {
+	if k.pq != nil {
+		return k.hybridSigner(ctx)
+	}
+	return k.edSigner(ctx)
+}
+
+func (k *Key) edSigner(ctx context.Context) cert.SignerLambda {
 	return func(tbs []byte) ([]byte, error) {
 		var r struct {
 			Data struct {

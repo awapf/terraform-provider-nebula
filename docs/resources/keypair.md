@@ -3,12 +3,12 @@
 page_title: "nebula_keypair Resource - nebula"
 subcategory: ""
 description: |-
-  An X25519 Nebula host key pair, generated locally like nebula-cert keygen. No OpenBao/Vault access is needed. The private key is stored in the state: use an encrypted state backend (for example OpenTofu state encryption), or generate the key on the host and pass only its public key to nebula_certificate.
+  An X25519 or hybrid X25519/ML-KEM-768 Nebula host key pair, generated locally like nebula-cert keygen. No OpenBao/Vault access is needed. The private key is stored in the state: use an encrypted state backend (for example OpenTofu state encryption), or generate the key on the host and pass only its public key to nebula_certificate.
 ---
 
 # nebula_keypair (Resource)
 
-An X25519 Nebula host key pair, generated locally like `nebula-cert keygen`. No OpenBao/Vault access is needed. **The private key is stored in the state**: use an encrypted state backend (for example OpenTofu state encryption), or generate the key on the host and pass only its public key to `nebula_certificate`.
+An X25519 or hybrid X25519/ML-KEM-768 Nebula host key pair, generated locally like `nebula-cert keygen`. No OpenBao/Vault access is needed. **The private key is stored in the state**: use an encrypted state backend (for example OpenTofu state encryption), or generate the key on the host and pass only its public key to `nebula_certificate`.
 
 ## Example Usage
 
@@ -27,10 +27,11 @@ resource "nebula_keypair" "lighthouse" {
 
 ### Optional
 
+- `curve` (String) Omit for X25519, or set Ed25519-MLKEM768-MLDSA65 for the experimental hybrid host keypair.
 - `keepers` (Map of String) Arbitrary values; changing any of them generates a new key pair.
 
 ### Read-Only
 
 - `id` (String) Hex encoded public key.
-- `private_key_pem` (String, Sensitive) The private key in Nebula PEM format (`NEBULA X25519 PRIVATE KEY`), as used by Nebula's `pki.key`.
-- `public_key_pem` (String) The public key in Nebula PEM format (`NEBULA X25519 PUBLIC KEY`).
+- `private_key_pem` (String, Sensitive) The private key in Nebula PEM format, as used by Nebula's `pki.key`.
+- `public_key_pem` (String) The public key in Nebula PEM format.

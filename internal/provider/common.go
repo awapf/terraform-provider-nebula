@@ -102,6 +102,8 @@ func computedString(desc string) schema.StringAttribute {
 }
 
 func transitKeyAttributes(attrs map[string]schema.Attribute) {
+	attrs["pq_key_name"] = schema.StringAttribute{Optional: true, MarkdownDescription: "Name of a distinct mldsa-65 Transit CA key (OpenBao 2.7+). Set together with pq_key_version for experimental hybrid v2 certificates.", PlanModifiers: replaceString(), Validators: []validator.String{stringvalidator.LengthAtLeast(1)}}
+	attrs["pq_key_version"] = schema.Int64Attribute{Optional: true, MarkdownDescription: "Pinned ML-DSA-65 key version. Required when pq_key_name is set.", PlanModifiers: []planmodifier.Int64{int64planmodifier.RequiresReplace()}, Validators: []validator.Int64{int64validator.AtLeast(1)}}
 	attrs["key_name"] = schema.StringAttribute{
 		Required:            true,
 		MarkdownDescription: "Name of the `ed25519` transit key that holds the CA private key.",
@@ -198,7 +200,7 @@ func certCommonAttributes(attrs map[string]schema.Attribute, isCA bool) {
 		MarkdownDescription: "True when the certificate is expired or within `early_renewal_hours` of expiry; the plan then replaces it.",
 	}
 	attrs["cert_pem"] = computedString("The certificate in Nebula PEM format.")
-	attrs["fingerprint"] = computedString("SHA-256 fingerprint of the certificate, as shown by `nebula-cert print`.")
+	attrs["fingerprint"] = computedString("Fingerprint of the certificate, as shown by `nebula-cert print`.")
 	attrs["not_before"] = computedString("Start of validity (RFC 3339).")
 	attrs["id"] = computedString("The certificate fingerprint.")
 }
@@ -208,6 +210,8 @@ type certModel struct {
 	ID                types.String `tfsdk:"id"`
 	KeyName           types.String `tfsdk:"key_name"`
 	KeyVersion        types.Int64  `tfsdk:"key_version"`
+	PQKeyName         types.String `tfsdk:"pq_key_name"`
+	PQKeyVersion      types.Int64  `tfsdk:"pq_key_version"`
 	Name              types.String `tfsdk:"name"`
 	Groups            types.List   `tfsdk:"groups"`
 	Networks          types.List   `tfsdk:"networks"`
@@ -338,7 +342,21 @@ func loadTransitKey(ctx context.Context, d *providerData, m *certModel, diags *d
 	if c == nil {
 		return nil
 	}
-	k, err := c.Key(ctx, m.KeyName.ValueString(), m.KeyVersion.ValueInt64())
+	var k *transitKey
+	var err error
+	if m.PQKeyName.IsNull() != m.PQKeyVersion.IsNull() {
+		diags.AddError("Incomplete hybrid key configuration", "Set both pq_key_name and pq_key_version, or neither.")
+		return nil
+	}
+	if !m.PQKeyName.IsNull() {
+		if m.Version.ValueInt64() != 2 {
+			diags.AddError("Hybrid requires v2 certificates", "Set version = 2.")
+			return nil
+		}
+		k, err = c.HybridKey(ctx, m.KeyName.ValueString(), m.KeyVersion.ValueInt64(), m.PQKeyName.ValueString(), m.PQKeyVersion.ValueInt64())
+	} else {
+		k, err = c.Key(ctx, m.KeyName.ValueString(), m.KeyVersion.ValueInt64())
+	}
 	if err != nil {
 		diags.AddAttributeError(path.Root("key_version"), "Cannot use transit key", err.Error())
 		return nil
@@ -347,6 +365,9 @@ func loadTransitKey(ctx context.Context, d *providerData, m *certModel, diags *d
 		diags.AddAttributeWarning(path.Root("key_name"), "Transit key is exportable",
 			fmt.Sprintf("Transit key %q has exportable=true, so the CA private key can leave OpenBao/Vault. "+
 				"Create the key with exportable=false.", k.Name))
+	}
+	if k.PQExportable() {
+		diags.AddAttributeWarning(path.Root("pq_key_name"), "Transit key is exportable", "The ML-DSA CA key has exportable=true; create it with exportable=false.")
 	}
 	return k
 }
